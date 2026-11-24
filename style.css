@@ -1,10 +1,10 @@
 :root{
   --bg:#0b1020; --card:#151b32; --card2:#1c2442; --line:#263058;
   --text:#e8ecf8; --muted:#8b93b0;
-  --night:#7a86ff; --nap:#ffb84d; --feed:#4dc3ff; --meal:#6ee7a8; --poop:#c99763; --danger:#ff6b7a;
+  --night:#7a86ff; --nap:#ffb84d; --feed:#4dc3ff; --meal:#6ee7a8; --poop:#c99763; --danger:#ff6b7a; --wake:#ff8f6b;
   --radius:18px;
 }
-body.night{ --bg:#05070e; --card:#0c1022; --card2:#11172e; --line:#1a2140; --text:#b9c0da; --muted:#6a7190; --night:#5b66d6; --nap:#c48a38; }
+body.night{ --bg:#05070e; --card:#0c1022; --card2:#11172e; --line:#1a2140; --text:#b9c0da; --muted:#6a7190; --night:#5b66d6; --nap:#c48a38; --wake:#c76a4e; }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:16px;line-height:1.35}
 body{padding-bottom:calc(76px + env(safe-area-inset-bottom));transition:background .4s}
@@ -76,7 +76,7 @@ body.night .sugg{background:var(--card)}
 .total .v{font-size:38px;font-weight:700}
 .legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin-top:6px}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:baseline}
-.dot.night{background:var(--night)}.dot.nap{background:var(--nap)}.dot.feed{background:var(--feed)}.dot.poop{background:var(--poop)}.dot.meal{background:var(--meal)}
+.dot.night{background:var(--night)}.dot.nap{background:var(--nap)}.dot.feed{background:var(--feed)}.dot.poop{background:var(--poop)}.dot.meal{background:var(--meal)}.dot.wake{background:var(--wake)}
 .bar{position:relative;height:30px;background:var(--card2);border-radius:8px;margin:14px 0 4px;overflow:hidden}
 .bar .s{position:absolute;top:0;bottom:0}
 .bar .s.night{background:var(--night)}.bar .s.nap{background:var(--nap)}
@@ -94,6 +94,7 @@ body.night .sugg{background:var(--card)}
 .tl{list-style:none;margin:0;padding:0}
 .tl li{display:flex;gap:10px;padding:11px 4px;border-bottom:1px solid var(--line);cursor:pointer;align-items:flex-start}
 .tl li:last-child{border-bottom:0}
+.tl.static li{cursor:default}
 .tl .ic{width:28px;text-align:center;font-size:20px}
 .tl .t{font-weight:600}
 .tl .sub{color:var(--muted);font-size:13px}
@@ -101,11 +102,29 @@ body.night .sugg{background:var(--card)}
 .tl li.child{padding-left:30px;opacity:.9}
 .tl li.child .ic{font-size:16px}
 
+/* dettaglio notte (grafico) */
+.nt{width:100%;height:auto;display:block;overflow:visible;margin:8px 0 6px}
+.nt-bg{fill:var(--card2)}
+.nt-sl{fill:var(--night)}
+.nt-aw{fill:var(--wake)}
+.nt-grid{stroke:var(--line);stroke-width:1;stroke-dasharray:2 3}
+.nt-conn{stroke:var(--muted);stroke-width:1;opacity:.55}
+.nt-lbl{fill:var(--muted);font-size:9.5px}
+.nt-tm{fill:var(--text);font-size:11px;font-weight:600}
+.nt-b{fill:var(--card2);stroke:var(--muted);stroke-width:1.2}
+.nt-b.fed{fill:var(--feed);stroke:var(--feed)}
+.nt-bn{fill:var(--muted);font-size:10px;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.nt-b.fed + .nt-bn{fill:#00263a}
+.nb{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--muted);color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:none;margin:1px 2px 0}
+.nb.fed{background:var(--feed);border-color:var(--feed);color:#00263a}
+.nb.sun{border-color:transparent;font-size:16px}
+
 /* navigazione data */
 .nav-row{display:flex;align-items:center;gap:8px;margin:8px 0}
 .nav-row .mid{flex:1;text-align:center;font-weight:600;text-transform:capitalize}
 .nav-row input[type=date]{background:transparent;border:0;color:var(--muted);font-size:13px;text-align:center;width:100%}
-.iconbtn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:18px}
+.iconbtn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:18px;flex:none}
+.iconbtn:disabled{opacity:.3}
 
 /* settimana */
 .chart{display:flex;gap:6px;align-items:flex-end;margin-top:6px}

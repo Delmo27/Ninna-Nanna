@@ -4,8 +4,20 @@
    Dati: Firebase (login + Firestore). Se config.js non è compilato,
    parte in MODALITÀ PROVA con i dati solo sul telefono.
    ===================================================================== */
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const NOTES = [ // dalla più recente
+  { v: '1.2.0', t: [
+    'Dettaglio della notte con grafico: tocca «Notte» (o un risveglio) nella cronologia, oppure «Vedi la notte» nel recap, per vedere sonno, risvegli e allattamenti lungo la notte.',
+    'Nel grafico ogni risveglio ha un numero: blu se è stato allattato. Sotto trovi riepilogo e lista dei risvegli.',
+    'Frecce per passare alla notte precedente o successiva, e pulsante «Modifica» per correggere.',
+    'Durante la notte, in Oggi, pulsante «Vedi la notte finora».',
+    'Include le novità della 1.1.1: «Mantieni l\'accesso» nel login.'
+  ] },
+  { v: '1.1.1', t: [
+    'Login: casella «Mantieni l\'accesso» (attiva di default). Sul telefono resti dentro finché non premi Esci.',
+    'L\'email dell\'ultimo accesso viene ricordata; compatibile con il salvataggio password di Android/Chrome.',
+    'Richiesta al telefono di non cancellare i dati dell\'app per liberare spazio.'
+  ] },
   { v: '1.1.0', t: [
     'Note del giorno (si salvano da sole), visibili anche nel recap settimanale.',
     'Suggerimento non vincolante per il prossimo pisolino o la buonanotte, calcolato sulle ultime giornate.',
@@ -306,10 +318,11 @@ const A = {
   weekToday() { S.weekStart = mondayOf(todayStr()); render(); },
 
   editSleep(el) { const s = S.sleeps.find((x) => x.id === el.dataset.id); if (s) openSleepModal(s); },
+  openNight(el) { const s = S.sleeps.find((x) => x.id === el.dataset.id); if (s) openNightModal(s); },
   editEvent(el) { const e = S.events.find((x) => x.id === el.dataset.id); if (e) openEventModal(e); },
   manual() { openChooser(); },
   saveName() { const v = $('#nameInput').value.trim(); api.saveSettings({ childName: v }); toast('Nome salvato'); },
-  logout() { fb.authM.signOut(fb.auth); },
+  logout() { if (confirm('Uscire dall\'account? Al prossimo accesso servirà di nuovo la password.')) fb.authM.signOut(fb.auth); },
   async copyDoc() {
     const t = await loadDoc(); if (!t) return;
     try { await navigator.clipboard.writeText(t); toast('Documento copiato ✅'); } catch (e) { A.showDoc(); }
@@ -421,6 +434,7 @@ function heroHTML() {
   const ws = a.wakes || [];
   const open = ws.find((w) => w.end == null);
   const nW = ws.length;
+  const seeNight = `<button class="btn small" data-act="openNight" data-id="${a.id}">📊 Vedi la notte finora</button>`;
   if (open) {
     return `<div class="card hero"><div class="state">🔔 Sveglio di notte dalle ${fmtT(open.start)}</div>
       <div class="timer" data-since="${open.start}">00:00</div>
@@ -433,6 +447,7 @@ function heroHTML() {
       <div class="stack">
         <button class="btn primary big" data-act="resleep">😴 Si è riaddormentato</button>
         <button class="btn" data-act="endNight">☀️ Fine notte (risveglio del mattino)</button>
+        ${seeNight}
       </div></div>`;
   }
   return `<div class="card hero"><div class="state">🌙 Dorme dalle ${fmtT(a.start)}</div>
@@ -441,6 +456,7 @@ function heroHTML() {
     <div class="stack">
       <button class="btn primary big" data-act="wake">🔔 Si è svegliato</button>
       <button class="btn" data-act="endNight">☀️ Fine notte (risveglio del mattino)</button>
+      ${seeNight}
     </div></div>`;
 }
 
@@ -483,6 +499,7 @@ function recapHTML(d, withList) {
     return `<div class="card"><h2>Recap ${d === todayStr() ? 'di oggi' : esc(dayShort(d))}</h2><p class="muted">Ancora nessun dato per questo giorno.</p>${barHTML(d)}</div>${withList ? noteCardHTML(d) : ''}`;
   }
   const stat = (k, v, dsc = '') => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${dsc ? `<div class="d">${dsc}</div>` : ''}</div>`;
+  const nightBtns = st.nights.slice().sort((a, b) => a.start - b.start).map((n) => `<button class="btn small block" style="margin-top:10px" data-act="openNight" data-id="${n.id}">📊 Vedi la notte (${fmtT(n.start)} → ${n.end ? fmtT(n.end) : 'in corso'})</button>`).join('');
   return `<div class="card"><h2>Recap ${d === todayStr() ? 'di oggi' : esc(dayShort(d))}</h2>
     <div class="total"><span class="v">${fmtDur(st.totalMs)}</span><span class="muted">di sonno</span></div>
     <div class="legend"><span><i class="dot night"></i>Notte ${fmtDur(st.nightMs)}</span><span><i class="dot nap"></i>Pisolini ${fmtDur(st.napMs)} (${st.napCount})</span></div>
@@ -497,7 +514,7 @@ function recapHTML(d, withList) {
       ${stat('🥣 Pasti', st.meal)}
       ${stat('💩 Cacche', st.poop)}
       ${stat('🛏️ Buonanotte / sveglia', `${st.bedtime ? fmtT(st.bedtime) : '–'} → ${st.wakeup ? fmtT(st.wakeup) : '–'}`, 'notte conteggiata nel giorno del risveglio')}
-    </div></div>
+    </div>${nightBtns}</div>
     ${withList ? noteCardHTML(d) + timelineHTML(d, d === todayStr() ? 'desc' : 'asc') : ''}`;
 }
 
@@ -513,17 +530,17 @@ function timelineHTML(d, order) {
   st.evs.forEach((e) => items.push({ t: e.ts, html: eventRow(e) }));
   if (!items.length) return '';
   items.sort((a, b) => (order === 'desc' ? b.t - a.t : a.t - b.t));
-  return `<div class="card"><h2>Cronologia · tocca per modificare</h2><ul class="tl">${items.map((i) => i.html).join('')}</ul></div>`;
+  return `<div class="card"><h2>Cronologia · tocca una voce</h2><ul class="tl">${items.map((i) => i.html).join('')}</ul></div>`;
 }
 const napRow = (s, now) => `<li data-act="editSleep" data-id="${s.id}"><span class="ic">☀️</span><div><div class="t">Pisolino</div>
   <div class="sub">${fmtT(s.start)} → ${s.end ? fmtT(s.end) : 'in corso'} · ${fmtDur((s.end ?? now) - s.start)}</div></div></li>`;
 const nightRow = (s, d, now) => {
   const dur = sum(sleepIntervals(s, now));
   const startLbl = ymd(s.start) !== d ? `${esc(dayShort(ymd(s.start)))} ${fmtT(s.start)}` : fmtT(s.start);
-  return `<li data-act="editSleep" data-id="${s.id}"><span class="ic">🌙</span><div><div class="t">Notte</div>
-  <div class="sub">${startLbl} → ${s.end ? fmtT(s.end) : 'in corso'} · ${fmtDur(dur)} di sonno effettivo</div></div></li>`;
+  return `<li data-act="openNight" data-id="${s.id}"><span class="ic">🌙</span><div><div class="t">Notte</div>
+  <div class="sub">${startLbl} → ${s.end ? fmtT(s.end) : 'in corso'} · ${fmtDur(dur)} di sonno effettivo</div><div class="sub">📊 tocca per vedere il grafico</div></div></li>`;
 };
-const wakeRow = (s, w) => `<li class="child" data-act="editSleep" data-id="${s.id}"><span class="ic">🔔</span><div><div class="t">Risveglio ${fmtT(w.start)}${w.end ? ' → ' + fmtT(w.end) : ''}</div>
+const wakeRow = (s, w) => `<li class="child" data-act="openNight" data-id="${s.id}"><span class="ic">🔔</span><div><div class="t">Risveglio ${fmtT(w.start)}${w.end ? ' → ' + fmtT(w.end) : ''}</div>
   <div class="sub">${w.end ? 'sveglio per ' + fmtDur(w.end - w.start) : (s.end != null ? 'risveglio del mattino' : 'ancora sveglio')} · ${w.fed ? '🤱 allattato' : 'non allattato'}</div></div></li>`;
 const eventRow = (e) => {
   const m = { breast: ['🤱', 'Allattamento'], meal: ['🥣', 'Pasto'], poop: ['💩', 'Cacca'] }[e.kind] || ['•', e.kind];
@@ -633,13 +650,131 @@ function moreHTML() {
       <label class="chk"><input type="checkbox" data-change="toggleSugg" ${localStorage.getItem('nanna_sugg_off') === '1' ? '' : 'checked'}> Mostra il suggerimento sul prossimo pisolino (solo su questo telefono)</label></div>
     <div class="card"><h2>Account</h2>
       <p>${S.mode === 'firebase' ? `Collegato come <b>${esc(who())}</b>` : 'Modalità prova (nessun account)'}</p>
-      ${S.mode === 'firebase' ? '<button class="btn block" data-act="logout">Esci</button>' : ''}</div>
+      ${S.mode === 'firebase' ? `<p class="muted small">${localStorage.getItem('nanna_remember') === '0' ? 'Accesso non mantenuto: uscirai chiudendo l\'app.' : 'Accesso mantenuto su questo telefono finché non premi Esci.'}</p><button class="btn block" data-act="logout">Esci</button>` : ''}</div>
     <div class="card"><h2>Documento per l'assistente</h2><p class="muted small">Descrive come è fatta l'app. Dallo a un'AI insieme ai file quando vuoi farla modificare.</p>
       <div class="row2"><button class="btn" data-act="copyDoc">📋 Copia</button><button class="btn" data-act="showDoc">👁️ Leggi</button></div></div>
     <div class="card"><h2>Backup</h2><p class="muted small">Scarica una copia di tutti i dati in un file.</p>
       <button class="btn block" data-act="export">⬇️ Scarica backup (JSON)</button></div>
     <div class="card"><h2>Novità · versione ${VERSION}</h2>
       ${NOTES.map((n) => `<p><b>v${n.v}</b></p><ul>${n.t.map((t) => `<li class="small">${esc(t)}</li>`).join('')}</ul>`).join('')}</div>`;
+}
+
+/* =====================================================================
+   DETTAGLIO NOTTE (grafico): sonno, risvegli e allattamenti
+   ===================================================================== */
+// Prepara i dati di una notte: tratti di sonno, risvegli numerati, sveglia del mattino
+function nightModel(s) {
+  const now = Date.now(), end = s.end ?? now;
+  const sleeps = sleepIntervals(s, now);
+  const ws = [...(s.wakes || [])].sort((a, b) => a.start - b.start);
+  const wakes = [];
+  let morning = null; // risveglio finale: la notte è stata chiusa mentre era sveglio
+  ws.forEach((w) => {
+    if (w.end == null && s.end != null) morning = w;
+    else wakes.push({ start: w.start, end: w.end ?? end, fed: !!w.fed, open: w.end == null });
+  });
+  let prevEnd = s.start;
+  wakes.forEach((w) => { w.before = Math.max(0, w.start - prevEnd); prevEnd = w.end; }); // sonno di fila prima di quel risveglio
+  const stretches = sleeps.map((i) => i[1] - i[0]);
+  return {
+    start: s.start, end, ended: s.end != null, sleeps, wakes, morning,
+    awakeMs: wakes.reduce((a, w) => a + (w.end - w.start), 0),
+    sleepMs: sum(sleeps), first: stretches[0] || 0, longest: Math.max(0, ...stretches),
+    fedCount: wakes.filter((w) => w.fed).length
+  };
+}
+
+// Grafico SVG: corsia alta = sveglio, corsia bassa = dorme; i numeri sono i risvegli (blu = allattato)
+function nightSVG(m) {
+  const W = 340, PL = 8, PR = 8, pw = W - PL - PR;
+  const t0 = m.start, t1 = Math.max(m.end, t0 + 30 * MIN), span = t1 - t0;
+  const X = (t) => PL + ((Math.min(Math.max(t, t0), t1) - t0) / span) * pw;
+  const yAw = 30, hAw = 22, ySl = 64, hSl = 30, yAx = 104;
+  const f = (n) => n.toFixed(1);
+  let grid = '', axis = '', blocks = '', conn = '', badges = '';
+
+  // ore sull'asse (ogni 2 ore se la notte è lunga)
+  const first = new Date(t0); first.setMinutes(0, 0, 0);
+  let t = first.getTime(); if (t < t0) t += HOUR;
+  const step2 = span > 9 * HOUR;
+  for (; t <= t1; t += HOUR) {
+    const h = new Date(t).getHours();
+    if (step2 && h % 2) continue;
+    const x = f(X(t));
+    grid += `<line class="nt-grid" x1="${x}" x2="${x}" y1="24" y2="98"/>`;
+    axis += `<text class="nt-lbl" x="${x}" y="${yAx + 10}" text-anchor="middle">${pad(h)}:00</text>`;
+  }
+
+  m.sleeps.forEach(([a, c]) => { blocks += `<rect class="nt-sl" x="${f(X(a))}" y="${ySl}" width="${f(Math.max(X(c) - X(a), 2))}" height="${hSl}" rx="4"/>`; });
+  m.wakes.forEach((w) => {
+    const x = X(w.start), wd = Math.max(X(w.end) - x, 4);
+    blocks += `<rect class="nt-aw" x="${f(x)}" y="${yAw}" width="${f(wd)}" height="${hAw}" rx="4"/>`;
+    conn += `<line class="nt-conn" x1="${f(x)}" x2="${f(x)}" y1="${yAw + hAw}" y2="${ySl}"/>`;
+    if (!w.open) conn += `<line class="nt-conn" x1="${f(x + wd)}" x2="${f(x + wd)}" y1="${yAw + hAw}" y2="${ySl}"/>`;
+  });
+  if (m.morning && m.end > m.morning.start + MIN) { // sveglio fino alla fine della notte
+    const x = X(m.morning.start);
+    blocks += `<rect class="nt-aw" x="${f(x)}" y="${yAw}" width="${f(Math.max(X(m.end) - x, 4))}" height="${hAw}" rx="4"/>`;
+  }
+
+  // numeri dei risvegli, distanziati per non sovrapporsi
+  const bx = m.wakes.map((w) => X((w.start + w.end) / 2));
+  for (let i = 1; i < bx.length; i++) bx[i] = Math.max(bx[i], bx[i - 1] + 17);
+  const maxX = W - PR - 8;
+  if (bx.length && bx[bx.length - 1] > maxX) {
+    bx[bx.length - 1] = maxX;
+    for (let i = bx.length - 2; i >= 0; i--) bx[i] = Math.min(bx[i], bx[i + 1] - 17);
+  }
+  m.wakes.forEach((w, i) => {
+    badges += `<circle class="nt-b ${w.fed ? 'fed' : ''}" cx="${f(bx[i])}" cy="14" r="8"/><text class="nt-bn" x="${f(bx[i])}" y="14">${i + 1}</text>`;
+  });
+
+  return `<svg class="nt" viewBox="0 0 ${W} 142" role="img" aria-label="Grafico della notte">
+    <rect class="nt-bg" x="${PL}" y="${yAw}" width="${pw}" height="${hAw}" rx="4"/>
+    <rect class="nt-bg" x="${PL}" y="${ySl}" width="${pw}" height="${hSl}" rx="4"/>
+    ${grid}${conn}${blocks}${badges}${axis}
+    <text class="nt-tm" x="${PL}" y="136" text-anchor="start">${fmtT(m.start)}</text>
+    <text class="nt-tm" x="${W - PR}" y="136" text-anchor="end">${m.ended ? fmtT(m.end) : 'ora'}</text></svg>`;
+}
+
+function openNightModal(s) {
+  const nights = S.sleeps.filter((x) => x.type === 'night').sort((a, b) => a.start - b.start);
+  const i = nights.findIndex((x) => x.id === s.id);
+  const prev = nights[i - 1], next = nights[i + 1];
+  const m = nightModel(s);
+  const a = ymd(s.start), z = ymd(m.end);
+  const title = a === z ? dayShort(a) : `${dayShort(a)} → ${dayShort(z)}`;
+  const stat = (k, v, d = '') => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${d ? `<div class="d">${d}</div>` : ''}</div>`;
+  const n = m.wakes.length;
+
+  const rows = m.wakes.map((w, k) => `<li><span class="nb ${w.fed ? 'fed' : ''}">${k + 1}</span><div>
+      <div class="t">${fmtT(w.start)} → ${w.open ? 'ancora sveglio' : fmtT(w.end)}</div>
+      <div class="sub">sveglio per ${fmtDur(w.end - w.start)} · ${w.fed ? '🤱 allattato' : 'non allattato'} · dopo ${fmtDur(w.before)} di sonno</div></div></li>`).join('');
+  const morningRow = m.morning ? `<li><span class="nb sun">☀️</span><div><div class="t">Sveglia del mattino ${fmtT(m.morning.start)}</div>
+      <div class="sub">${m.morning.fed ? '🤱 allattato' : 'non allattato'}</div></div></li>` : '';
+
+  openModal(`<div class="nav-row">
+      <button class="iconbtn" data-m="prev" ${prev ? '' : 'disabled'} aria-label="Notte precedente">◀</button>
+      <div class="mid">🌙 Notte ${esc(title)}<div class="muted small" style="font-weight:400;text-transform:none">${fmtT(m.start)} → ${m.ended ? fmtT(m.end) : 'in corso'} · ${fmtDur(m.end - m.start)} ${m.ended ? 'a letto' : 'finora'}</div></div>
+      <button class="iconbtn" data-m="next" ${next ? '' : 'disabled'} aria-label="Notte successiva">▶</button>
+    </div>
+    ${nightSVG(m)}
+    <div class="legend" style="margin-top:0"><span><i class="dot night"></i>Dorme</span><span><i class="dot wake"></i>Sveglio</span><span><i class="dot feed"></i>Numero blu = allattato</span></div>
+    <div class="grid">
+      ${stat('😴 Sonno effettivo', fmtDur(m.sleepMs), `su ${fmtDur(m.end - m.start)} ${m.ended ? 'a letto' : 'finora'}`)}
+      ${stat('🔔 Risvegli', n, n ? `svegli per ${fmtDur(m.awakeMs)}` : 'nessuno')}
+      ${stat('🤱 Allattato', n ? `${m.fedCount} su ${n}` : '–', m.morning && m.morning.fed ? 'più la sveglia del mattino' : '')}
+      ${stat('🌙 Primo tratto', m.sleeps.length ? fmtDur(m.first) : '–', n ? 'prima del 1º risveglio' : (m.ended ? 'tutta la notte di fila' : 'finora senza risvegli'))}
+      ${stat('🌙 Tratto più lungo', m.sleeps.length ? fmtDur(m.longest) : '–')}
+      ${stat('☀️ Sveglia', m.ended ? fmtT(m.end) : 'in corso', `a letto dalle ${fmtT(m.start)}`)}
+    </div>
+    <h3 style="font-size:15px;margin:16px 0 4px">Risvegli</h3>
+    ${n || m.morning ? `<ul class="tl static">${rows}${morningRow}</ul>` : `<p class="muted">${m.ended ? 'Nessun risveglio registrato: ha dormito tutta la notte di fila.' : 'Nessun risveglio finora.'}</p>`}
+    <div class="btns"><button class="btn" data-m="close">Chiudi</button><button class="btn primary" data-m="edit">✏️ Modifica</button></div>`, {
+    edit() { closeModal(); openSleepModal(s); },
+    prev() { if (prev) openNightModal(prev); },
+    next() { if (next) openNightModal(next); }
+  });
 }
 
 /* =====================================================================
@@ -665,6 +800,7 @@ document.addEventListener('click', (e) => {
     else if (k === 'addwake') { $('#wakes').insertAdjacentHTML('beforeend', wakeEditRow({ start: Date.now(), end: null, fed: false })); }
     else if (k === 'rmwake') m.closest('.wrow').remove();
     else if (k === 'new') { const kind = m.dataset.k; modalEl().hidden = true; newItem(kind); }
+    else if (typeof M[k] === 'function') M[k](m); // edit, prev, next (dettaglio notte)
     return;
   }
   if (e.target === modalEl()) closeModal();
@@ -751,25 +887,37 @@ function newItem(kind) {
 }
 
 /* =====================================================================
-   LOGIN
+   LOGIN  ("Mantieni l'accesso": persistenza locale oppure di sessione)
    ===================================================================== */
 function showLogin() {
   const el = $('#login');
   el.hidden = false;
+  const lastEmail = localStorage.getItem('nanna_last_email') || '';
+  const remember = localStorage.getItem('nanna_remember') !== '0'; // di default attivo
   el.innerHTML = `<form id="loginForm"><div class="moon">🌙</div><h1>Nanna</h1>
-    <label>Email<input type="email" id="lg-email" autocomplete="username" required></label>
+    <label>Email<input type="email" id="lg-email" autocomplete="username" value="${esc(lastEmail)}" required></label>
     <label>Password<input type="password" id="lg-pass" autocomplete="current-password" required></label>
+    <label class="chk" style="margin:4px 0 8px"><input type="checkbox" id="lg-remember" ${remember ? 'checked' : ''}> Mantieni l'accesso su questo telefono</label>
     <div class="err" id="lg-err"></div>
-    <button class="btn primary block" type="submit">Entra</button>
+    <button class="btn primary block" type="submit" id="lg-go">Entra</button>
     <p class="muted small" style="text-align:center">Accesso riservato alla famiglia.</p></form>`;
+  if (lastEmail) $('#lg-pass').focus();
   $('#loginForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    $('#lg-err').textContent = '';
+    const err = $('#lg-err'), btn = $('#lg-go');
+    err.textContent = '';
+    const email = $('#lg-email').value.trim(), keep = $('#lg-remember').checked;
+    btn.disabled = true;
     try {
-      await fb.authM.signInWithEmailAndPassword(fb.auth, $('#lg-email').value.trim(), $('#lg-pass').value);
+      // La persistenza va impostata PRIMA dell'accesso: locale = resta dopo la chiusura dell'app, sessione = si perde alla chiusura
+      await fb.authM.setPersistence(fb.auth, keep ? fb.authM.browserLocalPersistence : fb.authM.browserSessionPersistence);
+      await fb.authM.signInWithEmailAndPassword(fb.auth, email, $('#lg-pass').value);
+      localStorage.setItem('nanna_remember', keep ? '1' : '0');
+      localStorage.setItem('nanna_last_email', email);
     } catch (e) {
       const m = { 'auth/invalid-credential': 'Email o password non corrette.', 'auth/wrong-password': 'Password non corretta.', 'auth/user-not-found': 'Utente non trovato.', 'auth/too-many-requests': 'Troppi tentativi, riprova tra poco.', 'auth/network-request-failed': 'Nessuna connessione.' };
-      $('#lg-err').textContent = m[e.code] || `Errore: ${e.code || e.message}`;
+      err.textContent = m[e.code] || `Errore: ${e.code || e.message}`;
+      btn.disabled = false;
     }
   });
 }
@@ -781,6 +929,8 @@ async function boot() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+  // Chiede al telefono di non cancellare i dati dell'app (login incluso) quando serve spazio
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* noop */ }
   let config = null;
   try { config = (await import('./config.js')).firebaseConfig; } catch (e) { console.warn('config.js non trovato', e); }
   const configured = config && config.apiKey && !String(config.apiKey).startsWith('INCOLLA');
