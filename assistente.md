@@ -1,4 +1,4 @@
-# Documento per l'assistente: app "Nanna" (versione 1.3.0)
+# Documento per l'assistente: app "Nanna" (versione 1.3.1)
 
 Questo documento serve a te, assistente AI, per modificare l'app senza doverla ricostruire da zero. Leggilo tutto prima di rispondere. L'utente allegherà i file attuali dell'app (o l'ultimo ZIP): lavora su quelli, non reinventarli.
 
@@ -15,9 +15,9 @@ Questo documento serve a te, assistente AI, per modificare l'app senza doverla r
 
 ## 2. Regole di aggiornamento (da rispettare sempre)
 
-1. Ad **ogni modifica** aumenta `VERSION` in `app.js` (1.3.0 → 1.3.1 per correzioni, 1.4.0 per nuove funzioni) e aggiungi **in cima** all'array `NOTES` una voce con le novità. Le release note sono visibili nell'app in *Altro → Novità*.
+1. Ad **ogni modifica** aumenta `VERSION` in `app.js` (1.3.1 → 1.3.2 per correzioni, 1.4.0 per nuove funzioni) e aggiungi **in cima** all'array `NOTES` una voce con le novità. Le release note sono visibili nell'app in *Altro → Novità*.
 2. **Aggiorna questo documento** (`assistente.md`) se cambiano funzioni, dati, regole o file. Aggiorna anche la sezione "Storico versioni" in fondo e il numero di versione nel titolo.
-3. Se cambi qualunque file in cache, incrementa `CACHE` in `sw.js` (es. `nanna-v5` → `nanna-v6`) così i telefoni scaricano la versione nuova. Se aggiungi un file all'app, inseriscilo anche in `SHELL`.
+3. Se cambi qualunque file in cache, incrementa `CACHE` in `sw.js` (es. `nanna-v6` → `nanna-v7`) così i telefoni scaricano la versione nuova. Se aggiungi un file all'app, inseriscilo anche in `SHELL`.
 4. **Non toccare mai `config.js`**: contiene le chiavi Firebase dell'utente. Non includerlo nello ZIP degli aggiornamenti, oppure includilo identico e avvisa di non sovrascriverlo.
 5. Non toccare `firestore.rules` se non serve. Se serve, spiega esattamente dove incollare le nuove regole in Firebase.
 6. Non cambiare la struttura dei dati in modo incompatibile. Se serve, scrivi una migrazione che legga anche il formato vecchio. I dati già inseriti dai genitori non devono andare persi. I campi nuovi devono essere **opzionali** (esempio: i pisolini vecchi non hanno `wakes` e vanno trattati come senza risvegli).
@@ -83,6 +83,7 @@ Tutti i timestamp sono **millisecondi Unix** (`Date.now()`), nel fuso del telefo
 - **Grafici**: `lineChart()` (linee con media mobile 7 giorni), `METRICS` (elenco metriche di *Andamenti*: per aggiungerne una basta una riga con `get(statGiorno, èOggi)`), `nightStrip()`, `nightSVG()`, `nightModel()`.
 - **Ricerca**: `parseQuery()` (capisce la frase), `chipsOf()` (mostra come è stata capita), `runSearch()` (esegue), `searchHTML()`.
 - **Modali**: `openSleepModal`, `openEventModal`, `openChooser`, `openNightModal` (dettaglio notte **e pisolino** con grafico), gestiti da `openModal/closeModal` e dagli attributi `data-m`. I gestori passati a `openModal({...})` con nome diverso da `close/save/del/copy/addwake/rmwake/new` (es. `edit`, `prev`, `next`) vengono richiamati dal fallback generico nel listener `data-m`.
+- **Correzione dati**: `napGroups(gapMin)`, `mergeNaps(gruppo)`, `openFixNapsModal(gap)` (vedi sezione 7, «Pisolini spezzati»).
 - **Login**: `showLogin()`. **Avvio**: `boot()`.
 
 ## 7. Funzioni e regole decise con l'utente
@@ -130,7 +131,9 @@ Non esiste una vera "chat" in linguaggio libero: richiederebbe un servizio AI es
 
 **Accesso (mantieni l'accesso)**: il login ha la casella **«Mantieni l'accesso su questo telefono»**, attiva di default. Prima di `signInWithEmailAndPassword` l'app chiama `setPersistence`: `browserLocalPersistence` se attiva (si resta dentro anche dopo aver chiuso l'app, fino a «Esci»), `browserSessionPersistence` se spenta. La scelta è in `localStorage` (`nanna_remember`) e l'email dell'ultimo accesso è precompilata (`nanna_last_email`). All'avvio l'app chiede `navigator.storage.persist()`. «Esci» in *Altro* chiede conferma. Non salvare mai la password nel codice o in `localStorage`.
 
-**Altro**: nome del bambino, interruttore suggerimenti, account (esci), questo documento (copia/leggi), backup JSON di tutti i dati, release note.
+**Pisolini spezzati** (1.3.1): fino alla 1.2.0 un risveglio durante il pisolino si registrava **staccando il pisolino e riattaccandone uno nuovo**, quindi nei dati vecchi un pisolino reale è spesso 2-3 pisolini separati da una pausa breve (con `wakes` vuoto). Lo strumento in *Altro → 🧩 Cerca pisolini da unire* li trova (pisolini terminati e consecutivi, con tra la fine di uno e l'inizio del successivo al massimo N minuti: 10/20/30/45/60, predefinito 30), mostra l'anteprima con orari, sonno e risvegli risultanti e ha una casella per ogni gruppo. Alla conferma: scarica in automatico un backup JSON, aggiorna il **primo** pisolino del gruppo (`end` = fine dell'ultimo, `wakes` = risvegli già presenti + le pause come nuovi risvegli con `fed: false`) ed **elimina** gli altri; compare **ANNULLA** per 7 secondi (ripristina gli originali, con nuovi ID per quelli eliminati). Il sonno effettivo totale resta identico, cambiano il numero di pisolini e i risvegli. Un pisolino già chiuso "da sveglio" (ultimo risveglio con `end: null`) diventa un risveglio vero che finisce dove inizia il pezzo successivo. Non cancella né modifica notti, contatori, note e impostazioni. È stato verificato che ripetendo la ricerca dopo l'unione non restano gruppi.
+
+**Altro**: nome del bambino, interruttore suggerimenti, account (esci), **pisolini spezzati**, questo documento (copia/leggi), backup JSON di tutti i dati, release note.
 
 ## 8. Regole di sicurezza (Firestore)
 
@@ -157,6 +160,7 @@ Non esiste una vera "chat" in linguaggio libero: richiederebbe un servizio AI es
 
 ## 11. Storico versioni
 
+- **1.3.1**: strumento «Pisolini spezzati» in *Altro* per unire i pisolini che prima venivano staccati e riattaccati (anteprima, backup automatico, annulla).
 - **1.3.0**: tasto indietro del telefono; sezione *Statistiche* con 6 viste (Settimana, Mese, Andamenti, Ritmo, Notti, Obiettivi); obiettivi con semaforo (notte max 3 risvegli, pisolini senza risvegli, modificabili); risvegli anche nei pisolini; sezione *Cerca*; menu a 5 voci.
 - **1.2.0**: dettaglio della notte con grafico (sonno, risvegli numerati, allattamenti), riepilogo, lista dei risvegli, navigazione tra le notti; pulsante «Vedi la notte finora» durante la notte; include la 1.1.1.
 - **1.1.1**: «Mantieni l'accesso» nel login (attivo di default), email ricordata, richiesta di archiviazione persistente, conferma su «Esci».

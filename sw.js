@@ -1,5 +1,5 @@
 // Service worker: prima la rete (così gli aggiornamenti arrivano subito), cache come riserva offline.
-const CACHE = 'nanna-v5';
+const CACHE = 'nanna-v6';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.json', 'assistente.md', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

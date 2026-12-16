@@ -4,8 +4,12 @@
    Dati: Firebase (login + Firestore). Se config.js non è compilato,
    parte in MODALITÀ PROVA con i dati solo sul telefono.
    ===================================================================== */
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const NOTES = [ // dalla più recente
+  { v: '1.3.1', t: [
+    'Nuovo strumento in «Altro»: «Pisolini spezzati». Trova i pisolini che prima venivano staccati e riattaccati (con in mezzo una pausa contata come risveglio), mostra l\'anteprima e, se confermi, li unisce in un solo pisolino con i risvegli al posto delle pause.',
+    'Prima dell\'unione viene scaricato in automatico un backup dei dati, e per qualche secondo compare «ANNULLA».'
+  ] },
   { v: '1.3.0', t: [
     'Tasto indietro del telefono: chiude la finestra aperta, poi torna a «Oggi»; da «Oggi» chiude l\'app.',
     'Nuova sezione «Statistiche» (sostituisce «Settimana») con 6 viste: Settimana, Mese (calendario a colori), Andamenti (grafici a linee), Ritmo (giorni a confronto), Notti (tutte le notti in fila) e Obiettivi.',
@@ -414,6 +418,7 @@ const A = {
   openNight(el) { const s = S.sleeps.find((x) => x.id === el.dataset.id); if (s) openNightModal(s); },
   editEvent(el) { const e = S.events.find((x) => x.id === el.dataset.id); if (e) openEventModal(e); },
   manual() { openChooser(); },
+  fixNaps() { openFixNapsModal(30); },
   saveName() { const v = $('#nameInput').value.trim(); api.saveSettings({ childName: v }); toast('Nome salvato'); },
   logout() { if (confirm('Uscire dall\'account? Al prossimo accesso servirà di nuovo la password.')) fb.authM.signOut(fb.auth); },
   async copyDoc() {
@@ -1240,6 +1245,8 @@ function moreHTML() {
     <div class="card"><h2>Account</h2>
       <p>${S.mode === 'firebase' ? `Collegato come <b>${esc(who())}</b>` : 'Modalità prova (nessun account)'}</p>
       ${S.mode === 'firebase' ? `<p class="muted small">${localStorage.getItem('nanna_remember') === '0' ? 'Accesso non mantenuto: uscirai chiudendo l\'app.' : 'Accesso mantenuto su questo telefono finché non premi Esci.'}</p><button class="btn block" data-act="logout">Esci</button>` : ''}</div>
+    <div class="card"><h2>Pisolini spezzati</h2><p class="muted small" style="margin-top:0">Se prima i pisolini venivano staccati e riattaccati, qui puoi unirli in un solo pisolino con i risvegli. Vedi l'anteprima prima di confermare.</p>
+      <button class="btn block" data-act="fixNaps">🧩 Cerca pisolini da unire</button></div>
     <div class="card"><h2>Documento per l'assistente</h2><p class="muted small">Descrive come è fatta l'app. Dallo a un'AI insieme ai file quando vuoi farla modificare.</p>
       <div class="row2"><button class="btn" data-act="copyDoc">📋 Copia</button><button class="btn" data-act="showDoc">👁️ Leggi</button></div></div>
     <div class="card"><h2>Backup</h2><p class="muted small">Scarica una copia di tutti i dati in un file.</p>
@@ -1366,6 +1373,75 @@ function openNightModal(s) {
     next() { if (next) openNightModal(next); }
   });
 }
+
+/* =====================================================================
+   PISOLINI SPEZZATI: unisce i pisolini «staccati e riattaccati»
+   Due pisolini consecutivi separati da una pausa breve diventano un solo
+   pisolino, con la pausa registrata come risveglio.
+   ===================================================================== */
+function napGroups(gapMin) {
+  const naps = S.sleeps.filter((s) => s.type === 'nap' && s.end != null).sort((a, b) => a.start - b.start);
+  const groups = []; let cur = null;
+  naps.forEach((n) => {
+    const last = cur && cur[cur.length - 1];
+    if (last && n.start >= last.end && n.start - last.end <= gapMin * MIN) cur.push(n);
+    else { cur = [n]; groups.push(cur); }
+  });
+  return groups.filter((g) => g.length > 1);
+}
+
+// risultato dell'unione di un gruppo: un solo pisolino con i risvegli (quelli già presenti + le pause)
+function mergeNaps(g) {
+  const wakes = [];
+  g.forEach((n, i) => {
+    const next = g[i + 1];
+    const ws = [...(n.wakes || [])].sort((a, b) => a.start - b.start);
+    const tail = ws.length && ws[ws.length - 1].end == null && ws[ws.length - 1].start === n.end; // pisolino chiuso da sveglio
+    ws.forEach((w, k) => wakes.push({ start: w.start, end: (tail && k === ws.length - 1 && next) ? next.start : w.end, fed: !!w.fed }));
+    if (next && !tail) wakes.push({ start: n.end, end: next.start, fed: false });
+  });
+  return { start: g[0].start, end: g[g.length - 1].end, wakes };
+}
+
+function openFixNapsModal(gap) {
+  const groups = napGroups(gap), now = Date.now();
+  const total = groups.reduce((a, g) => a + g.length, 0);
+  const items = groups.map((g, i) => {
+    const m = mergeNaps(g), tmp = { type: 'nap', ...m };
+    const pause = m.wakes.filter((w) => w.end != null).map((w) => fmtDur(w.end - w.start)).join(' + ');
+    return `<label class="chk fixrow"><input type="checkbox" checked data-i="${i}"><div><div class="t">${esc(relDay(ymd(g[0].start)))} · ${g.length} pisolini → 1</div>
+      <div class="sub">${g.map((n) => `${fmtT(n.start)}–${fmtT(n.end)}`).join('  +  ')}</div>
+      <div class="sub">Dopo l'unione: ${fmtT(m.start)} → ${fmtT(m.end)} · ${fmtDur(sum(sleepIntervals(tmp, now)))} di sonno · ${m.wakes.length} ${m.wakes.length === 1 ? 'risveglio' : 'risvegli'} (${esc(pause)})</div></div></label>`;
+  }).join('');
+  openModal(`<h3>🧩 Pisolini spezzati</h3>
+    <p class="muted small" style="margin-top:0">Unisco due o più pisolini quando tra la fine di uno e l'inizio del successivo passa poco tempo. La pausa diventa un <b>risveglio</b> (allattato: no, lo puoi cambiare dopo toccando il pisolino).</p>
+    <label>Pausa massima tra i pezzi<select id="fix-gap">${[10, 20, 30, 45, 60].map((n) => `<option value="${n}" ${n === gap ? 'selected' : ''}>${n} minuti</option>`).join('')}</select></label>
+    ${groups.length ? `<p><b>${groups.length}</b> ${groups.length === 1 ? 'gruppo' : 'gruppi'} trovati (${total} pisolini → ${groups.length}). Togli la spunta a quelli che <b>non</b> vanno uniti.</p><div id="fixlist">${items}</div>
+      <p class="muted small">Prima di unire viene scaricato un backup di tutti i dati. Dopo l'unione hai alcuni secondi per premere ANNULLA.</p>
+      <div class="btns"><button class="btn" data-m="close">Annulla</button><button class="btn primary" data-m="apply">Unisci i selezionati</button></div>`
+      : `<p class="muted">Nessun pisolino da unire con questa pausa massima. Prova ad aumentarla.</p><div class="btns"><button class="btn" data-m="close">Chiudi</button></div>`}`, {
+    apply() {
+      const picked = [...document.querySelectorAll('#fixlist input:checked')].map((c) => groups[+c.dataset.i]);
+      if (!picked.length) return alert('Seleziona almeno un gruppo.');
+      if (!confirm(`Unire ${picked.length} ${picked.length === 1 ? 'gruppo' : 'gruppi'} di pisolini? Verrà scaricato un backup dei dati.`)) return;
+      A.export(); // copia di sicurezza prima di modificare
+      const originals = picked.map((g) => g.map((n) => ({ ...n })));
+      picked.forEach((g) => {
+        const m = mergeNaps(g);
+        api.update('sleeps', g[0].id, { end: m.end, wakes: m.wakes });
+        g.slice(1).forEach((n) => api.remove('sleeps', n.id));
+      });
+      closeModal();
+      toast(`Uniti ${picked.length} ${picked.length === 1 ? 'gruppo' : 'gruppi'} di pisolini`, () => {
+        originals.forEach((orig) => {
+          api.update('sleeps', orig[0].id, { end: orig[0].end, wakes: orig[0].wakes || [] });
+          orig.slice(1).forEach((n) => { const { id, ...data } = n; api.add('sleeps', data); });
+        });
+      });
+    }
+  });
+}
+document.addEventListener('change', (e) => { if (e.target.id === 'fix-gap') openFixNapsModal(Number(e.target.value)); });
 
 /* =====================================================================
    MODALI
